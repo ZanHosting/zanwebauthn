@@ -42,10 +42,10 @@ $result = $webauthn->verifyCreationResponse(
 
 if ($result instanceof CreatedPasskey) {
     // Store $result->credentialId, $result->algoInt, $result->publicKeyBits,
-    // $result->aaguid, $result->signCount and $result->userVerified.
-    // publicKeyBits is not a PEM, and algoInt is this package's own number
-    // (see below), not the COSE id: store both as they are and hand them
-    // back unchanged to verifyRequestResponse().
+    // $result->aaguid, $result->signCount, and $result->userVerified.
+    // Note: publicKeyBits is not PEM-encoded, and algoInt is this package's
+    // internal identifier (see below), not a COSE ID. Store both values and
+    // pass them unchanged to verifyRequestResponse().
 }
 ```
 
@@ -86,7 +86,7 @@ if ($presented instanceof PresentedCredential) {
 }
 ```
 
-## What the browser sends
+## Browser payload format
 
 Pass the posted JSON decoded as an associative array (`json_decode($body, true)`) as `$payload` to `verifyCreationResponse()` and `requestResponsePreChecks()`. Every binary field should be base64url-encoded text.
 
@@ -114,7 +114,7 @@ For sign-in (`navigator.credentials.get()`):
 const toBytes = (text) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 const toText = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
-// Registration: `options` is the array genCreationOptions() returned, as JSON.
+// Registration: pass the JSON-encoded array returned by genCreationOptions().
 async function register(options) {
   options.challenge = toBytes(options.challenge);
   options.user.id = toBytes(options.user.id);
@@ -129,7 +129,7 @@ async function register(options) {
   };
 }
 
-// Sign-in: `options` is the array genRequestOptions() returned, as JSON.
+// Sign-in: pass the JSON-encoded array returned by genRequestOptions().
 async function signIn(options) {
   options.challenge = toBytes(options.challenge);
   for (const c of options.allowCredentials ?? []) c.id = toBytes(c.id);
@@ -175,7 +175,7 @@ When registering a new passkey, `genCreationOptions()` lists these algorithms in
 
 - `verifyRequestResponse()` reads state retained by `requestResponsePreChecks()`, so call both methods on the same `ZanWebAuthn` instance in that order. Calling `verifyRequestResponse()` first returns a `WebAuthnFailure`.
 - Verification methods return a `WebAuthnFailure` with a `reason` instead of throwing exceptions.
-- `verifyRequestResponse()` has no default value for `userVer`, so pass it by name as shown in the example.
+- `verifyRequestResponse()` has no default value for `userVer`, so pass it as a named argument (`userVer: …`), as shown in the example.
 - Passing `UserVer::REQUIRED` causes `verifyRequestResponse()` to reject assertions where the authenticator didn't verify the user. Use `UserVer::REQUIRED` in both `genRequestOptions()` and `verifyRequestResponse()` when a passkey is the sole authentication factor; use `PREFERRED` when it serves as a second factor.
 - A sign count that doesn't increase is rejected, unless both the stored count and the authenticator's reported count are 0.
 

@@ -13,12 +13,11 @@ use function substr;
 use function unpack;
 
 /**
- * The CBOR (RFC 8949) a WebAuthn browser sends, read as PHP values:
- * integers, byte and text strings as strings, arrays, maps and the
- * true, false and null singletons, with tags passed through. That is
- * all attestation objects and COSE keys use; floats and indefinite
- * lengths are refused. The bytes come from a browser, so what cannot be
- * read is answered as CborMalformed, never thrown.
+ * Decodes the CBOR subset (RFC 8949) sent by WebAuthn browsers into PHP values:
+ * integers, byte/text strings (as PHP strings), arrays, maps, and true/false/null,
+ * passing through tags. Attestation objects and COSE keys only use these types;
+ * floats and indefinite lengths are rejected. Returns CborMalformed instead of
+ * throwing when given invalid browser input.
  */
 final class CborReader
 {
@@ -29,7 +28,7 @@ final class CborReader
 
     private function __construct(private readonly string $bytes) {}
 
-    /** The one item the bytes hold, or why they cannot be read. */
+    /** Returns the single decoded CBOR item, or a CborMalformed error describing why decoding failed. */
     public static function decode(string $bytes): mixed
     {
         return new self(bytes: $bytes)->item(depth: 0);
@@ -66,7 +65,7 @@ final class CborReader
             2, 3 => $this->string(length: $length),
             4 => $this->array(count: $length, depth: $depth + 1),
             5 => $this->map(count: $length, depth: $depth + 1),
-            // A tag: the tagged item is what counts.
+            // Tag: decode and return the tagged item itself.
             6 => $this->item(depth: $depth + 1),
         };
     }

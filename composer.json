@@ -1,6 +1,6 @@
 {
   "name": "zanhosting/zanwebauthn",
-  "description": "Server-side WebAuthn and passkey registration and authentication for PHP, with a strict CBOR reader.",
+  "description": "Server-side WebAuthn and passkey registration and authentication for PHP with a strict CBOR reader.",
   "homepage": "https://zanhosting.com/",
   "type": "library",
   "license": "Apache-2.0",

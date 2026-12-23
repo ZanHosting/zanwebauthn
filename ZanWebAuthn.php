@@ -45,11 +45,10 @@ final class ZanWebAuthn
      * @param string $rpId Website hostname: example.com
      * @param string $origin Website base URL: https://example.com
      * @param string $rpName Website display name: Example Site
-     * @param bool $mlDsaAccepted Whether a new passkey may be ML-DSA
-     *     (COSE -50, -49, -48; RFC 9964): offered first, so an
-     *     authenticator that makes one does, and one that cannot picks
-     *     the first of the classical algorithms it can make. A passkey already registered is
-     *     checked whatever this says.
+     * @param bool $mlDsaAccepted Whether new passkeys may use ML-DSA
+     *     (COSE -50, -49, -48; RFC 9964). Offered first so supporting
+     *     authenticators pick it; others pick the first supported classical
+     *     algorithm. Existing passkeys are always verified regardless of this flag.
      */
     public function __construct(
         private string $rpId,
@@ -83,9 +82,8 @@ final class ZanWebAuthn
      * @param string $username
      * @param string $userDisplayName
      * @param UserVer $userVer The level of user verification to check for.
-     * @param list<string> $excludeCredentialIds Binary: the account's
-     *     passkeys already, which the authenticator then refuses to make
-     *     again.
+     * @param list<string> $excludeCredentialIds Binary IDs of existing
+     *     passkeys on the account so the authenticator avoids re-registering them.
      *
      * @return array
      */
@@ -115,7 +113,7 @@ final class ZanWebAuthn
                 'name' => $username,
                 'displayName' => $userDisplayName,
             ],
-            // In the order preferred (WebAuthn §5.4): the strongest first.
+            // Preferred order (WebAuthn §5.4): strongest algorithms first.
             'pubKeyCredParams' => array_map(
                 callback: static fn(Algo $algo): array => [
                     'type' => 'public-key',
@@ -134,11 +132,10 @@ final class ZanWebAuthn
     }
 
     /**
-     * The browser's client data, checked: the ceremony it says it was,
-     * our challenge, and our origin. The raw JSON, which a signature
-     * covers the hash of.
+     * Validates clientDataJSON (ceremony type, challenge, and origin) and
+     * returns the raw JSON bytes whose hash the signature covers.
      *
-     * @param array<string, mixed> $response The credential's `response`.
+     * @param array<string, mixed> $response The credential's `response` field.
      */
     private function checkedClientData(
         array $response,
@@ -306,7 +303,7 @@ final class ZanWebAuthn
             return new WebAuthnFailure(reason: 'RP ID hash mismatch');
         }
 
-        // WebAuthn §7.1, step 14: a passkey is made only with the person there.
+        // WebAuthn §7.1, step 14: require user presence when creating a passkey.
         if (!$parsed['userPresent']) {
             return new WebAuthnFailure(reason: 'User not present');
         }
@@ -338,8 +335,7 @@ final class ZanWebAuthn
     private function parseAuthDataForCredential(
         string $bytes,
     ): ?array {
-        // The first 37 bytes are read as for an assertion; a new passkey's
-        // data must also carry the attested credential that follows them.
+        // The first 37 bytes match an assertion; a new credential must also include attested credential data.
         $header = $this->parseAuthenticatorData($bytes);
         if ($header === null) {
             return null;
@@ -453,16 +449,14 @@ final class ZanWebAuthn
     }
 
     /**
-     * The algorithms a new passkey may use, the preferred first: an
-     * authenticator makes the first one it can (WebAuthn §5.4). ML-DSA, the
-     * smallest first (every passkey keeps its public key: 1,312 bytes for
-     * ML-DSA-44, 2,592 for ML-DSA-87), then P-384, then the 256-bit strength ones, where Ed25519 comes
-     * before P-256 and RSA, which authenticators make at 2048 bits.
+     * Allowed algorithms for new passkeys in preference order; authenticators
+     * choose the first one they support (WebAuthn §5.4). ML-DSA is ordered
+     * smallest first (public key sizes: 1,312 bytes for ML-DSA-44 up to 2,592
+     * for ML-DSA-87), followed by P-384, then Ed25519, P-256, and RSA (2048-bit).
      *
-     * P-521 is not offered: every authenticator found to make it makes
-     * P-384 too, which comes first. Ed25519 is offered as EdDSA (-8), the
-     * identifier authenticators answer to; WebAuthn §5.4 advises against
-     * the newer -19.
+     * P-521 is omitted because authenticators supporting it also support P-384,
+     * which comes first. Ed25519 uses EdDSA (-8) because WebAuthn §5.4 advises
+     * against the newer -19 identifier.
      *
      * @return list<Algo>
      */
@@ -500,8 +494,8 @@ final class ZanWebAuthn
     }
 
     /**
-     * An Ed25519 COSE key (RFC 9053 §7.2: kty OKP, 1; curve 6; the public
-     * key at -2) as what is stored: its raw public key.
+     * Extracts the raw public key bytes from an Ed25519 COSE key
+     * (RFC 9053 §7.2: kty OKP = 1, curve = 6, public key at -2).
      *
      * @return array{int, string}|null
      */
@@ -517,9 +511,9 @@ final class ZanWebAuthn
     }
 
     /**
-     * An ML-DSA COSE key (RFC 9964 §3: kty AKP, 7; the public key at -1)
-     * as what is stored: its algorithm and its raw public key, which
-     * verifyOpenSslSignature() wraps as a SubjectPublicKeyInfo.
+     * Extracts the algorithm value and raw public key bytes from an ML-DSA
+     * COSE key (RFC 9964 §3: kty AKP = 7, public key at -1).
+     * verifyOpenSslSignature() wraps the raw key as a SubjectPublicKeyInfo.
      *
      * @return array{int, string}|null
      */
@@ -534,8 +528,7 @@ final class ZanWebAuthn
     }
 
     /**
-     * An EC2 COSE key on `$algo`'s own curve, uncompressed, as what is
-     * stored: its point.
+     * Extracts the uncompressed EC point from an EC2 COSE key on `$algo`'s curve.
      *
      * @return array{int, string}|null
      */
@@ -602,8 +595,8 @@ final class ZanWebAuthn
     }
 
     /**
-     * A modulus of 2048 bits or more, and an odd public exponent of 65537
-     * or more that is shorter than 256 bits (NIST SP 800-56B §6.2).
+     * Requires an RSA modulus of at least 2048 bits and an odd public exponent
+     * of at least 65537 and shorter than 256 bits (NIST SP 800-56B §6.2).
      */
     private static function isStrongRsa(string $modulus, string $exponent): bool
     {

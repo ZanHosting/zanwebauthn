@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace ZanHosting\ZanWebAuthn\_dto;
 
 /**
- * Which passkey a browser's sign-in answer was made with, read before
- * it is verified: its credential id, and the account id it was created
- * under, when it is a discoverable credential.
+ * Identifies which passkey produced a browser sign-in assertion (extracted
+ * before signature verification): the credential ID and, for discoverable
+ * credentials, the account's user handle.
  */
 final readonly class PresentedCredential
 {
