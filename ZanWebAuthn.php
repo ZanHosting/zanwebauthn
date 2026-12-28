@@ -15,7 +15,7 @@ use ZanHosting\ZanWebAuthn\_dto\CreatedPasskey;
 use ZanHosting\ZanWebAuthn\_dto\PresentedCredential;
 use ZanHosting\ZanWebAuthn\_dto\VerifiedAssertion;
 use ZanHosting\ZanWebAuthn\_dto\WebAuthnFailure;
-use ZanHosting\ZanWebAuthn\_enum\UserVer;
+use ZanHosting\ZanWebAuthn\_enum\UserVerification;
 use function array_find;
 use function array_map;
 use function hash;
@@ -38,7 +38,7 @@ final class ZanWebAuthn
     /** @var string 32-byte sha256 hash of rpId */
     private string $rpIdHash;
 
-    /** Holds the response between pre-check and verification. */
+    /** The response readPresentedCredential() read, for verifyRequestResponse(). */
     private ?array $response = null;
 
     /**
@@ -68,7 +68,7 @@ final class ZanWebAuthn
      *
      * @return string binary bytes
      */
-    public static function genChallenge(): string
+    public static function generateChallenge(): string
     {
         return random_bytes(32);
     }
@@ -76,23 +76,23 @@ final class ZanWebAuthn
     /**
      * Create creation options for navigator.credentials.create()
      *
-     * @param string $challengeBytes Raw bytes from genChallenge().
+     * @param string $challengeBytes Raw bytes from generateChallenge().
      * @param string $userId String identifier (kept as string for
      *     compatibility).
      * @param string $username
      * @param string $userDisplayName
-     * @param UserVer $userVer The level of user verification to check for.
+     * @param UserVerification $userVerification The level of user verification to check for.
      * @param list<string> $excludeCredentialIds Binary IDs of existing
      *     passkeys on the account so the authenticator avoids re-registering them.
      *
      * @return array
      */
-    public function genCreationOptions(
+    public function generateCreationOptions(
         string $challengeBytes,
         string $userId,
         string $username,
         string $userDisplayName,
-        UserVer $userVer = UserVer::PREFERRED,
+        UserVerification $userVerification = UserVerification::PREFERRED,
         array $excludeCredentialIds = [],
     ): array {
         $excludeCredentials = [];
@@ -123,7 +123,7 @@ final class ZanWebAuthn
             ),
             'authenticatorSelection' => [
                 'residentKey' => 'preferred',
-                'userVerification' => strtolower($userVer->name),
+                'userVerification' => strtolower($userVerification->name),
             ],
             'excludeCredentials' => $excludeCredentials,
             'timeout' => 60000,
@@ -190,21 +190,21 @@ final class ZanWebAuthn
     /**
      * Generate request options for navigator.credentials.get()
      *
-     * @param string $challengeBytes Raw bytes from genChallenge().
+     * @param string $challengeBytes Raw bytes from generateChallenge().
      * @param array $storedCredentialIds A list of binary IDs for a specific
      *     user. If empty, credential discovery will be triggered.
-     * @param UserVer $userVer The level of user verification to check for.
+     * @param UserVerification $userVerification The level of user verification to check for.
      */
-    public function genRequestOptions(
+    public function generateRequestOptions(
         string $challengeBytes,
         array $storedCredentialIds = [],
-        UserVer $userVer = UserVer::PREFERRED,
+        UserVerification $userVerification = UserVerification::PREFERRED,
     ): array {
         $authOptions = [
             'challenge' => ZanUtils::base64UrlEncode($challengeBytes),
             'rpId' => $this->rpId,
             'timeout' => 60000,
-            'userVerification' => strtolower($userVer->name),
+            'userVerification' => strtolower($userVerification->name),
         ];
 
         foreach ($storedCredentialIds as $cred) {
@@ -233,7 +233,7 @@ final class ZanWebAuthn
      *  ```
      *
      * @param array $attestationResponse
-     * @param string $storedChallenge Raw binary bytes from genChallenge().
+     * @param string $storedChallenge Raw binary bytes from generateChallenge().
      *
      * @return CreatedPasskey|WebAuthnFailure
      */
@@ -317,8 +317,8 @@ final class ZanWebAuthn
 
         return new CreatedPasskey(
             credentialId: $parsed['credentialId'],
-            algoInt: $spkiResponse[0],
-            publicKeyBits: $spkiResponse[1],
+            algo: $spkiResponse[0],
+            publicKeyBytes: $spkiResponse[1],
             aaguid: $parsed['aaguid'],
             signCount: $parsed['signCount'],
             userVerified: $parsed['userVerified'],
@@ -614,19 +614,19 @@ final class ZanWebAuthn
         return $longEnough && $exponentOk;
     }
 
-    public function requestResponsePreChecks(
-        array $attestationResponse,
+    public function readPresentedCredential(
+        array $assertionResponse,
     ): PresentedCredential|WebAuthnFailure {
-        if (($attestationResponse['type'] ?? null) !== 'public-key') {
+        if (($assertionResponse['type'] ?? null) !== 'public-key') {
             return new WebAuthnFailure(reason: 'Invalid credential type');
         }
 
-        $resp = $attestationResponse['response'] ?? null;
+        $resp = $assertionResponse['response'] ?? null;
         if (!is_array($resp)) {
             return new WebAuthnFailure(reason: 'Missing response object');
         }
 
-        $rawId = $attestationResponse['rawId'] ?? null;
+        $rawId = $assertionResponse['rawId'] ?? null;
         if ($rawId === null) {
             return new WebAuthnFailure(reason: 'rawId missing');
         }
@@ -667,7 +667,7 @@ final class ZanWebAuthn
      *  Verify a request (navigator.credentials.get) result.
      *  JSON-parsed body received from the browser:
      *  ```
-     *  $attestationResponse = [
+     *  $assertionResponse = [
      *    'id' => '...',
      *    'type' => 'public-key',
      *    'response' => [
@@ -680,12 +680,12 @@ final class ZanWebAuthn
      *  ```
      *
      * @param string $storedChallenge Raw bytes originally generated by
-     *     genChallenge().
-     * @param string $storedPubKeyBits Binary Spki. It will be converted
-     *      into PEM for Openssl.
+     *     generateChallenge().
+     * @param string $storedPublicKeyBytes The public key bytes kept from
+     *      verifyCreationResponse(), as CreatedPasskey gave them.
      * @param int $storedSignCount
-     * @param int $storedAlgoInt Value of a Algos Enum.
-     * @param UserVer $userVer The level of user verification to check for.
+     * @param int $storedAlgo The Algo value kept with them.
+     * @param UserVerification $userVerification The level of user verification to check for.
      *     Named by the caller, with no default: `REQUIRED` refuses an
      *     assertion the authenticator did not verify the person for, which a
      *     passkey that is the only factor needs; with `PREFERRED` the result's
@@ -695,19 +695,19 @@ final class ZanWebAuthn
      */
     public function verifyRequestResponse(
         string $storedChallenge,
-        string $storedPubKeyBits,
+        string $storedPublicKeyBytes,
         int $storedSignCount,
-        int $storedAlgoInt,
-        UserVer $userVer,
+        int $storedAlgo,
+        UserVerification $userVerification,
     ): VerifiedAssertion|WebAuthnFailure {
-        $algo = Algo::tryFrom($storedAlgoInt);
+        $algo = Algo::tryFrom($storedAlgo);
         if (!$algo) {
             return new WebAuthnFailure(reason: 'Stored algorithm is invalid');
         }
 
         if ($this->response === null) {
             return new WebAuthnFailure(
-                reason: 'Call requestResponsePreChecks() before verifyRequestResponse()',
+                reason: 'Call readPresentedCredential() before verifyRequestResponse()',
             );
         }
 
@@ -751,7 +751,7 @@ final class ZanWebAuthn
         }
 
         $notVerified = !$authData['flags']['userVerified'];
-        $verRequired = $userVer === UserVer::REQUIRED;
+        $verRequired = $userVerification === UserVerification::REQUIRED;
         if ($notVerified && $verRequired) {
             return new WebAuthnFailure(reason: 'User verification required');
         }
@@ -788,7 +788,7 @@ final class ZanWebAuthn
         $sigCheck = $this->verifySignature(
             data: $authDataRaw . $clientDataHash,
             signatureDer: $sigRaw,
-            publicKeyBits: $storedPubKeyBits,
+            publicKeyBytes: $storedPublicKeyBytes,
             algo: $algo,
         );
         if ($sigCheck !== null) {
@@ -870,7 +870,7 @@ final class ZanWebAuthn
     /**
      * @param string $data
      * @param string $signatureDer
-     * @param string $publicKeyBits
+     * @param string $publicKeyBytes
      * @param Algo $algo
      *
      * @return string|null
@@ -878,7 +878,7 @@ final class ZanWebAuthn
     private function verifySignature(
         string $data,
         string $signatureDer,
-        string $publicKeyBits,
+        string $publicKeyBytes,
         Algo $algo,
     ): ?string {
         // Ed25519 signs the data itself; libsodium takes the raw key.
@@ -886,24 +886,24 @@ final class ZanWebAuthn
             $valid = SodiumUtils::verifyDetached(
                 signature: $signatureDer,
                 message: $data,
-                publicKey: $publicKeyBits,
+                publicKey: $publicKeyBytes,
             );
             return $valid ? null : 'Invalid signature.';
         }
 
         $spki = match ($algo) {
-            Algo::ES256 => SubjectPublicKeyInfo::p256(ecPoint: $publicKeyBits),
-            Algo::ES384 => SubjectPublicKeyInfo::p384(ecPoint: $publicKeyBits),
+            Algo::ES256 => SubjectPublicKeyInfo::p256(ecPoint: $publicKeyBytes),
+            Algo::ES384 => SubjectPublicKeyInfo::p384(ecPoint: $publicKeyBytes),
             Algo::RS256 => SubjectPublicKeyInfo::rsa(
-                rsaPublicKey: $publicKeyBits,
+                rsaPublicKey: $publicKeyBytes,
             ),
             Algo::ML_DSA_44, Algo::ML_DSA_65, Algo::ML_DSA_87 => SubjectPublicKeyInfo::mlDsa(
                 algo: $algo,
-                publicKey: $publicKeyBits,
+                publicKey: $publicKeyBytes,
             ),
         };
 
-        $pem = OpenSslUtils::der2PemPub(der: $spki);
+        $pem = OpenSslUtils::derToPemPublicKey(der: $spki);
 
         $result = openssl_verify(
             data: $data,

@@ -27,6 +27,8 @@ jobs:
 
       - name: Install
         run: composer install --no-interaction --prefer-dist
+        env:
+          COMPOSER_ROOT_VERSION: dev-main
 
       - name: Syntax of every PHP file
         run: |

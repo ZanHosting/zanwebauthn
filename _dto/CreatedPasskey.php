@@ -9,8 +9,8 @@ final readonly class CreatedPasskey
 {
     /**
      * @param string $credentialId Binary unique credential ID.
-     * @param int $algoInt Key algorithm as an Algo enum value.
-     * @param string $publicKeyBits Binary public key bytes.
+     * @param int $algo Key algorithm as an Algo enum value.
+     * @param string $publicKeyBytes The public key, in binary.
      * @param string $aaguid Binary Authenticator Attestation GUID (identifies the authenticator model).
      * @param int $signCount Signature counter reported by the authenticator (0 if unsupported).
      * @param bool $userVerified Whether the authenticator verified the user (UV flag)
@@ -18,8 +18,8 @@ final readonly class CreatedPasskey
      */
     public function __construct(
         public string $credentialId,
-        public int $algoInt,
-        public string $publicKeyBits,
+        public int $algo,
+        public string $publicKeyBytes,
         public string $aaguid,
         public int $signCount,
         public bool $userVerified,

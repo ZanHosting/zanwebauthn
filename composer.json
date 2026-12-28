@@ -1,6 +1,6 @@
 {
   "name": "zanhosting/zanwebauthn",
-  "description": "Server-side WebAuthn and passkey registration and authentication for PHP with a strict CBOR reader.",
+  "description": "Strict server-side WebAuthn and passkey registration and authentication for PHP.",
   "homepage": "https://zanhosting.com/",
   "type": "library",
   "license": "Apache-2.0",
@@ -14,19 +14,16 @@
     "php": ">=8.5",
     "ext-hash": "*",
     "ext-openssl": "*",
-    "zanhosting/zancrypto": "^0.1",
-    "zanhosting/zanutils": "^0.1"
+    "zanhosting/zancrypto": "self.version",
+    "zanhosting/zanutils": "self.version"
   },
   "autoload": {
     "psr-4": {
       "ZanHosting\\ZanWebAuthn\\": ""
     }
   },
-  "extra": {
-    "branch-alias": {
-      "dev-main": "0.1.x-dev"
-    }
-  },
+  "minimum-stability": "dev",
+  "prefer-stable": true,
   "config": {
     "sort-packages": true
   }

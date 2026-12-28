@@ -18,6 +18,8 @@ use function unpack;
  * passing through tags. Attestation objects and COSE keys only use these types;
  * floats and indefinite lengths are rejected. Returns CborMalformed instead of
  * throwing when given invalid browser input.
+ *
+ * @internal
  */
 final class CborReader
 {

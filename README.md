@@ -1,12 +1,20 @@
 # zanwebauthn
 
-`zanwebauthn` is a PHP library for server-side WebAuthn passkey registration and authentication, bundled with a strict CBOR decoder (`CborReader`). Use it in PHP applications that let users register and sign in with passkeys or hardware security keys, including post-quantum ML-DSA passkeys.
+`zanwebauthn` is a PHP library for server-side WebAuthn passkey registration and authentication. Use it in PHP applications that let users register and sign in with passkeys or hardware security keys, including post-quantum ML-DSA passkeys.
 
 ## Installation
 
 ```sh
 composer require zanhosting/zanwebauthn
 ```
+
+ZanHosting's PHP libraries are released together under one version number, and libraries that use each other must have the same version. Update them all at once, because Composer can leave a library unchanged when you name only that one:
+
+```sh
+composer update "zanhosting/*"
+```
+
+Versions follow [Calendar Versioning](https://calver.org) as year, month, and count: `2026.12.0` is the first version of December 2026. Code that works with one version keeps working with every later version of the same year, unless a security fix makes a change unavoidable. Anything marked `@internal` can change in any version.
 
 Requires PHP 8.5 or newer with the extensions `ctype`, `filter`, `hash`, `json`, `mbstring`, `openssl`, and `sodium`. Verifying ML-DSA passkeys also requires OpenSSL 3.5 or newer.
 
@@ -17,7 +25,7 @@ Requires PHP 8.5 or newer with the extensions `ctype`, `filter`, `hash`, `json`,
 ```php
 use ZanHosting\ZanWebAuthn\ZanWebAuthn;
 use ZanHosting\ZanWebAuthn\_dto\CreatedPasskey;
-use ZanHosting\ZanWebAuthn\_enum\UserVer;
+use ZanHosting\ZanWebAuthn\_enum\UserVerification;
 
 $webauthn = new ZanWebAuthn(
     rpId: 'example.com',
@@ -25,25 +33,25 @@ $webauthn = new ZanWebAuthn(
     rpName: 'Example App',
 );
 
-$challenge = ZanWebAuthn::genChallenge();
-$options = $webauthn->genCreationOptions(
+$challenge = ZanWebAuthn::generateChallenge();
+$options = $webauthn->generateCreationOptions(
     challengeBytes: $challenge,
     userId: 'user-123',
     username: 'alice@example.com',
     userDisplayName: 'Alice',
-    userVer: UserVer::PREFERRED,
+    userVerification: UserVerification::PREFERRED,
 );
 
 // After receiving the decoded JSON response from navigator.credentials.create():
 $result = $webauthn->verifyCreationResponse(
     attestationResponse: $payload,
-    storedChallenge: $challenge, // raw binary bytes from genChallenge()
+    storedChallenge: $challenge, // raw binary bytes from generateChallenge()
 );
 
 if ($result instanceof CreatedPasskey) {
-    // Store $result->credentialId, $result->algoInt, $result->publicKeyBits,
+    // Store $result->credentialId, $result->algo, $result->publicKeyBytes,
     // $result->aaguid, $result->signCount, and $result->userVerified.
-    // Note: publicKeyBits is not PEM-encoded, and algoInt is this package's
+    // Note: publicKeyBytes is not PEM-encoded, and algo is this package's
     // internal identifier (see below), not a COSE ID. Store both values and
     // pass them unchanged to verifyRequestResponse().
 }
@@ -55,7 +63,7 @@ if ($result instanceof CreatedPasskey) {
 use ZanHosting\ZanWebAuthn\ZanWebAuthn;
 use ZanHosting\ZanWebAuthn\_dto\PresentedCredential;
 use ZanHosting\ZanWebAuthn\_dto\VerifiedAssertion;
-use ZanHosting\ZanWebAuthn\_enum\UserVer;
+use ZanHosting\ZanWebAuthn\_enum\UserVerification;
 
 $webauthn = new ZanWebAuthn(
     rpId: 'example.com',
@@ -63,22 +71,22 @@ $webauthn = new ZanWebAuthn(
     rpName: 'Example App',
 );
 
-$options = $webauthn->genRequestOptions(
+$options = $webauthn->generateRequestOptions(
     challengeBytes: $challenge,
     storedCredentialIds: [$storedCredentialId],
-    userVer: UserVer::PREFERRED,
+    userVerification: UserVerification::PREFERRED,
 );
 
 // After receiving the decoded JSON response from navigator.credentials.get():
-$presented = $webauthn->requestResponsePreChecks(attestationResponse: $payload);
+$presented = $webauthn->readPresentedCredential(assertionResponse: $payload);
 if ($presented instanceof PresentedCredential) {
     // Look up the stored passkey by $presented->credentialId.
     $assertion = $webauthn->verifyRequestResponse(
-        storedChallenge: $challenge, // raw binary bytes from genChallenge()
-        storedPubKeyBits: $storedPublicKeyBits,
+        storedChallenge: $challenge, // raw binary bytes from generateChallenge()
+        storedPublicKeyBytes: $storedPublicKeyBytes,
         storedSignCount: $storedSignCount,
-        storedAlgoInt: $storedAlgoInt,
-        userVer: UserVer::PREFERRED,
+        storedAlgo: $storedAlgo,
+        userVerification: UserVerification::PREFERRED,
     );
     if ($assertion instanceof VerifiedAssertion) {
         // Update stored sign count to $assertion->newSignCount.
@@ -88,7 +96,7 @@ if ($presented instanceof PresentedCredential) {
 
 ## Browser payload format
 
-Pass the posted JSON decoded as an associative array (`json_decode($body, true)`) as `$payload` to `verifyCreationResponse()` and `requestResponsePreChecks()`. Every binary field should be base64url-encoded text.
+Pass the posted JSON decoded as an associative array (`json_decode($body, true)`) as `$payload` to `verifyCreationResponse()` and `readPresentedCredential()`. Every binary field should be base64url-encoded text.
 
 For registration (`navigator.credentials.create()`):
 
@@ -108,13 +116,13 @@ For sign-in (`navigator.credentials.get()`):
 }
 ```
 
-`userHandle` is `null` if the authenticator didn't return one. Below is a minimal browser helper that takes the JSON options from `genCreationOptions()` or `genRequestOptions()` and returns the object to post back to your server:
+`userHandle` is `null` if the authenticator didn't return one. Below is a minimal browser helper that takes the JSON options from `generateCreationOptions()` or `generateRequestOptions()` and returns the object to post back to your server:
 
 ```js
 const toBytes = (text) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 const toText = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
-// Registration: pass the JSON-encoded array returned by genCreationOptions().
+// Registration: pass the JSON-encoded array returned by generateCreationOptions().
 async function register(options) {
   options.challenge = toBytes(options.challenge);
   options.user.id = toBytes(options.user.id);
@@ -129,7 +137,7 @@ async function register(options) {
   };
 }
 
-// Sign-in: pass the JSON-encoded array returned by genRequestOptions().
+// Sign-in: pass the JSON-encoded array returned by generateRequestOptions().
 async function signIn(options) {
   options.challenge = toBytes(options.challenge);
   for (const c of options.allowCredentials ?? []) c.id = toBytes(c.id);
@@ -147,11 +155,11 @@ async function signIn(options) {
 }
 ```
 
-Post the returned object as JSON (`fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })`). `genCreationOptions()` accepts the user ID as a string and encodes it as base64url in `user.id`, and the authenticator returns those same bytes as `userHandle` during sign-in.
+Post the returned object as JSON (`fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })`). `generateCreationOptions()` accepts the user ID as a string and encodes it as base64url in `user.id`, and the authenticator returns those same bytes as `userHandle` during sign-in.
 
 ## Algorithms
 
-When registering a new passkey, `genCreationOptions()` lists these algorithms in `pubKeyCredParams` in order of preference, and the authenticator creates the first one it supports:
+When registering a new passkey, `generateCreationOptions()` lists these algorithms in `pubKeyCredParams` in order of preference, and the authenticator creates the first one it supports:
 
 | Order | Algorithm | COSE ID | Offered |
 |---:|---|---:|---|
@@ -167,24 +175,23 @@ When registering a new passkey, `genCreationOptions()` lists these algorithms in
 - New RSA passkeys must have a modulus of at least 2048 bits and an odd public exponent of at least 65537; weaker keys are rejected with a `WebAuthnFailure`.
 - Previously stored passkeys are always verified with their stored algorithm, regardless of how `mlDsaAccepted` is set.
 
-## `algoInt`
+## `algo`
 
-`CreatedPasskey::$algoInt` stores this package's own numeric identifier for the algorithm (matching `zancrypto`'s `Algo` enum) rather than the COSE ID shown in the table above: EdDSA is 10, ES256 is 20, ES384 is 21, RS256 is 30, and ML-DSA-44, ML-DSA-65, and ML-DSA-87 are 44, 65, and 87. Store this integer unchanged, pass it back to `verifyRequestResponse()` as `storedAlgoInt`, and don't compare it against COSE IDs.
+`CreatedPasskey::$algo` stores this package's own numeric identifier for the algorithm (matching `zancrypto`'s `Algo` enum) rather than the COSE ID shown in the table above: EdDSA is 10, ES256 is 20, ES384 is 21, RS256 is 30, and ML-DSA-44, ML-DSA-65, and ML-DSA-87 are 44, 65, and 87. Store this integer unchanged, pass it back to `verifyRequestResponse()` as `storedAlgo`, and don't compare it against COSE IDs.
 
 ## Notes
 
-- `verifyRequestResponse()` reads state retained by `requestResponsePreChecks()`, so call both methods on the same `ZanWebAuthn` instance in that order. Calling `verifyRequestResponse()` first returns a `WebAuthnFailure`.
+- `verifyRequestResponse()` reads state retained by `readPresentedCredential()`, so call both methods on the same `ZanWebAuthn` instance in that order. Calling `verifyRequestResponse()` first returns a `WebAuthnFailure`.
 - Verification methods return a `WebAuthnFailure` with a `reason` instead of throwing exceptions.
-- `verifyRequestResponse()` has no default value for `userVer`, so pass it as a named argument (`userVer: …`), as shown in the example.
-- Passing `UserVer::REQUIRED` causes `verifyRequestResponse()` to reject assertions where the authenticator didn't verify the user. Use `UserVer::REQUIRED` in both `genRequestOptions()` and `verifyRequestResponse()` when a passkey is the sole authentication factor; use `PREFERRED` when it serves as a second factor.
+- `verifyRequestResponse()` has no default value for `userVerification`, so pass it as a named argument (`userVerification: …`), as shown in the example.
+- Passing `UserVerification::REQUIRED` causes `verifyRequestResponse()` to reject assertions where the authenticator didn't verify the user. Use `UserVerification::REQUIRED` in both `generateRequestOptions()` and `verifyRequestResponse()` when a passkey is the sole authentication factor; use `PREFERRED` when it serves as a second factor.
 - A sign count that doesn't increase is rejected, unless both the stored count and the authenticator's reported count are 0.
 
 ## Main components
 
-- `ZanWebAuthn`: Generates challenges (`genChallenge()`), builds browser registration and sign-in options (`genCreationOptions()` and `genRequestOptions()`), and verifies attestation (`verifyCreationResponse()`) and assertion (`requestResponsePreChecks()` and `verifyRequestResponse()`) responses.
-- `CborReader`: Strictly decodes CBOR byte strings and returns `CborMalformed` on invalid input.
-- `_dto\CreatedPasskey` (`credentialId`, `algoInt`, `publicKeyBits`, `aaguid`, `signCount`, and `userVerified`), `_dto\PresentedCredential`, `_dto\VerifiedAssertion`, `_dto\WebAuthnFailure`, and `_dto\CborMalformed`: Value objects representing verification outcomes and failures.
-- `_enum\UserVer`: Enum representing user verification preferences (`DISCOURAGED`, `PREFERRED`, and `REQUIRED`).
+- `ZanWebAuthn`: Generates challenges (`generateChallenge()`), builds browser registration and sign-in options (`generateCreationOptions()` and `generateRequestOptions()`), and verifies attestation (`verifyCreationResponse()`) and assertion (`readPresentedCredential()` and `verifyRequestResponse()`) responses.
+- `_dto\CreatedPasskey` (`credentialId`, `algo`, `publicKeyBytes`, `aaguid`, `signCount`, and `userVerified`), `_dto\PresentedCredential`, `_dto\VerifiedAssertion`, and `_dto\WebAuthnFailure`: Value objects representing verification outcomes and failures.
+- `_enum\UserVerification`: Enum representing user verification preferences (`DISCOURAGED`, `PREFERRED`, and `REQUIRED`).
 
 ## Security, contributing, and license
 
