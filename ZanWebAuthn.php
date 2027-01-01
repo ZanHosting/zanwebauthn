@@ -400,8 +400,9 @@ final class ZanWebAuthn
             offset: $offset,
         );
 
+        // Malformed CBOR, or a value that isn't a map, holds no key.
         $coseKey = CborReader::decode(bytes: $coseRaw);
-        if ($coseKey instanceof CborMalformed) {
+        if (!is_array($coseKey)) {
             return null;
         }
 
