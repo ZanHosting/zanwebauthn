@@ -184,6 +184,7 @@ When registering a new passkey, `generateCreationOptions()` lists these algorith
 - `verifyRequestResponse()` reads state retained by `readPresentedCredential()`, so call both methods on the same `ZanWebAuthn` instance in that order. Calling `verifyRequestResponse()` first returns a `WebAuthnFailure`.
 - Verification methods return a `WebAuthnFailure` with a `reason` instead of throwing exceptions.
 - `verifyRequestResponse()` has no default value for `userVerification`, so pass it as a named argument (`userVerification: …`), as shown in the example.
+- `verifyRequestResponse()` proves that somebody holds the passkey, not who is signing in. When a passkey is a second factor, your application must check that the stored passkey belongs to the user who is signing in, because `readPresentedCredential()` reads whatever passkey the browser sends.
 - Passing `UserVerification::REQUIRED` causes `verifyRequestResponse()` to reject assertions where the authenticator didn't verify the user. Use `UserVerification::REQUIRED` in both `generateRequestOptions()` and `verifyRequestResponse()` when a passkey is the sole authentication factor; use `PREFERRED` when it serves as a second factor.
 - A sign count that doesn't increase is rejected, unless both the stored count and the authenticator's reported count are 0.
 
